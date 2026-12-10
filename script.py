@@ -100,7 +100,7 @@ def getPers(nbPers, participant, lastYear=False):
     """Collect the participants' information"""
     for i in range(nbPers):
         dict = {'nb': None, 'name': None, 'mail': None,
-                'giftTo': None, 'chose': False, 'lastgiftTo': None}
+                'giftTo': None, 'lastgiftTo': None}
         name = input("Name of participant " + str(i+1) + ": ")
         mail = input("Email address: ")
         lastgiftTo = None
@@ -113,27 +113,19 @@ def getPers(nbPers, participant, lastYear=False):
         participant.append(dict)
 
 
-def choosePers(participant):
-    """Assign recipients"""
-    nbNotAttrib = 0
-    for i in range(len(participant)):
-
-        if i == len(participant)-1:
-            for j in range(len(participant)):
-                if not participant[j].get('chose') and participant[j].get('giftTo') is None:
-                    nbNotAttrib += 1
-            if nbNotAttrib == 1:
-                print('Invalid assignment: retrying')
-                return False
-
-        print("Assigning recipient for " + participant[i].get('name'))
-
-        tmp = rand.choice(participant)
-        while (tmp.get('chose') or tmp.get('nb') == i or participant[i].get('lastgiftTo') == tmp.get('name')):
-            tmp = rand.choice(participant)
-        tmp['chose'] = True
-        participant[i]['giftTo'] = tmp.get('name')
-    return True
+def choosePers(participant, maxTries=10000):
+    """Assign recipients: shuffle the participants and make each one give to
+    the next, forming a single loop through everyone. Retry while someone
+    would give to last year's recipient."""
+    order = participant[:]
+    for _ in range(maxTries):
+        rand.shuffle(order)
+        pairs = list(zip(order, order[1:] + order[:1]))
+        if all(r['name'] != g.get('lastgiftTo') for g, r in pairs):
+            for giver, receiver in pairs:
+                giver['giftTo'] = receiver['name']
+            return True
+    return False  # No valid assignment found (constraints probably impossible)
 
 
 def sendMails(participant, sender, smtp_server, port, starttls, subject,
@@ -238,12 +230,11 @@ if __name__ == "__main__":
     getPers(nbPers, participant, args.last_year)
     print("Information complete.")
     print("Assigning recipients...")
-    valid = choosePers(participant)
-    while (not valid):
-        for i in range(len(participant)):
-            participant[i]['chose'] = False
-            participant[i]['giftTo'] = None
-        valid = choosePers(participant)
+    if not choosePers(participant):
+        print("No valid assignment found: with last year's recipients, "
+              "nobody can be assigned without repeating a pair.")
+        print("End of program.")
+        raise SystemExit(1)
 
     print("Assignment successful.")
     subject, text = getMessage(args.placeholder)
